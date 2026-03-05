@@ -1,0 +1,60 @@
+version: '3.8'
+
+services:
+  equivalent-db:
+    image: postgres:16-alpine  # Используем alpine для минимального размера
+    container_name: equivalent_db
+    volumes:
+      - equivalent_postgres_data:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB:-equivalent}
+      - POSTGRES_USER=${POSTGRES_USER:-equivalent}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-equivalent_pass}
+    restart: unless-stopped
+    env_file:
+      - .env
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-equivalent} -d ${POSTGRES_DB:-equivalent}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - equivalent_network
+
+  equivalent-api:
+    build: 
+      context: .
+      dockerfile: Dockerfile
+    container_name: equivalent_api
+    command: >
+      sh -c "python manage.py migrate &&
+             gunicorn config.wsgi:application --bind 0.0.0.0:8002 --workers 2"
+    ports:
+      - "8002:8002"  # Только для отладки, можно убрать если не нужен внешний доступ
+    env_file:
+      - .env
+    environment:
+      - DJANGO_SETTINGS_MODULE=config.settings
+      - POSTGRES_DB=${POSTGRES_DB:-equivalent}
+      - POSTGRES_USER=${POSTGRES_USER:-equivalent}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-equivalent_pass}
+      - POSTGRES_HOST=equivalent-db
+      - POSTGRES_PORT=5432
+    depends_on:
+      equivalent-db:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - equivalent_network
+      - main_network  # Для связи с основным сервисом
+
+networks:
+  equivalent_network:
+    driver: bridge
+    internal: true  # Внутренняя сеть, недоступная с хоста
+  main_network:
+    external: true
+    name: main_network
+
+volumes:
+  equivalent_postgres_data:
